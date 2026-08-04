@@ -1,6 +1,7 @@
 from playwright.sync_api import sync_playwright
 
 URL = "https://www.proveeduriapiaf.com.ar/categoria/carnes/"
+MAX_PAGINAS = 50
 
 
 def scrape_piaf():
@@ -8,19 +9,43 @@ def scrape_piaf():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         page = browser.new_page()
-        page.goto(URL, timeout=60000)
-        page.wait_for_timeout(2500)
 
-        items = page.locator("div.product-grid-item")
-        count = items.count()
-        print(f"{count} productos encontrados")
+        for num_pagina in range(1, MAX_PAGINAS + 1):
+            url = URL if num_pagina == 1 else f"{URL}page/{num_pagina}/"
+            print(f"\n--- Pagina {num_pagina}: {url}")
 
-        for i in range(count):
-            item = items.nth(i)
-            nombre = item.locator("h3.product-title a").text_content().strip()
-            precio = item.locator(".woocommerce-Price-amount").first.text_content().strip()
-            resultados.append({"Producto": nombre, "Precio": precio})
-            print(f"{nombre} | {precio}")
+            response = page.goto(url, timeout=60000)
+            if response and response.status == 404:
+                print("   404, fin de paginacion")
+                break
+            page.wait_for_timeout(2500)
+
+            # a veces sale un popup que tapa todo
+            try:
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(300)
+            except Exception:
+                pass
+
+            items = page.locator("div.product-grid-item")
+            count = items.count()
+            print(f"   {count} productos encontrados")
+            if count == 0:
+                break
+
+            for i in range(count):
+                item = items.nth(i)
+                try:
+                    nombre = item.locator("h3.product-title a").text_content(timeout=3000).strip()
+                except Exception:
+                    nombre = ""
+                try:
+                    precio = item.locator(".woocommerce-Price-amount").first.text_content(timeout=2000).strip()
+                except Exception:
+                    precio = "No encontrado"
+                if nombre:
+                    resultados.append({"Producto": nombre, "Precio": precio})
+                    print(f"   {nombre} | {precio}")
 
         browser.close()
     return resultados
