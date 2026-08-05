@@ -1,3 +1,6 @@
+import pandas as pd
+from openpyxl import Workbook
+from datetime import datetime
 from playwright.sync_api import sync_playwright
 
 URL = "https://www.proveeduriapiaf.com.ar/categoria/carnes/"
@@ -48,8 +51,28 @@ def scrape_piaf():
                     print(f"   {nombre} | {precio}")
 
         browser.close()
-    return resultados
+    return pd.DataFrame(resultados)
 
 
 if __name__ == "__main__":
-    scrape_piaf()
+    df_resultados = scrape_piaf()
+
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"] = "Proveedor"
+    ws["B1"] = "Proveeduria Piaf"
+    ws["A2"] = "Fecha vigente"
+    ws["B2"] = datetime.now().strftime("%Y-%m-%d")
+
+    # Encabezados de datos en fila 3
+    ws["A3"] = "Producto"
+    ws["B3"] = "Precio"
+
+    # Escribir datos desde fila 4
+    for idx, row in df_resultados.iterrows():
+        ws[f"A{idx + 4}"] = row["Producto"]
+        ws[f"B{idx + 4}"] = row["Precio"]
+
+    nombre_archivo = f"Piaf V {datetime.now().strftime('%Y-%m-%d')}.xlsx"
+    wb.save(nombre_archivo)
+    print(f"\nArchivo generado: {nombre_archivo} ({len(df_resultados)} productos)")
