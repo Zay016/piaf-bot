@@ -7,6 +7,24 @@ URL = "https://www.proveeduriapiaf.com.ar/categoria/carnes/"
 MAX_PAGINAS = 50
 
 
+def extraer_precio(item):
+    # Si hay oferta, el precio rebajado (rojo) esta dentro de <ins>; el tachado dentro de <del>.
+    ins_loc = item.locator("ins .woocommerce-Price-amount bdi")
+    if ins_loc.count() > 0:
+        try:
+            return ins_loc.first.text_content(timeout=2000).strip()
+        except Exception:
+            pass
+    # Sin oferta: tomar cualquier precio (no hay <del> que confunda).
+    try:
+        return item.locator(".woocommerce-Price-amount bdi").first.text_content(timeout=2000).strip()
+    except Exception:
+        try:
+            return item.locator(".woocommerce-Price-amount").first.text_content(timeout=2000).strip()
+        except Exception:
+            return "No encontrado"
+
+
 def scrape_piaf():
     resultados = []
     with sync_playwright() as p:
@@ -42,10 +60,7 @@ def scrape_piaf():
                     nombre = item.locator("h3.product-title a").text_content(timeout=3000).strip()
                 except Exception:
                     nombre = ""
-                try:
-                    precio = item.locator(".woocommerce-Price-amount").first.text_content(timeout=2000).strip()
-                except Exception:
-                    precio = "No encontrado"
+                precio = extraer_precio(item)
                 if nombre:
                     resultados.append({"Producto": nombre, "Precio": precio})
                     print(f"   {nombre} | {precio}")
