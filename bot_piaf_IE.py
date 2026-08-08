@@ -3,7 +3,11 @@ from openpyxl import Workbook
 from datetime import datetime
 from playwright.sync_api import sync_playwright
 
-URL = "https://www.proveeduriapiaf.com.ar/categoria/carnes/"
+CATEGORIAS = [
+    "https://www.proveeduriapiaf.com.ar/categoria/carnes/",
+    "https://www.proveeduriapiaf.com.ar/categoria/embutidos-rebozados/",
+]
+
 MAX_PAGINAS = 50
 
 
@@ -25,23 +29,18 @@ def extraer_precio(item):
             return "No encontrado"
 
 
-def scrape_piaf():
-    resultados = []
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        page = browser.new_page()
+def scrape_categoria(page, url_categoria, productos_vistos, resultados):
+    for num_pagina in range(1, MAX_PAGINAS + 1):
+        url = url_categoria if num_pagina == 1 else f"{url_categoria}page/{num_pagina}/"
+        print(f"\n--- Pagina {num_pagina}: {url}")
 
-        for num_pagina in range(1, MAX_PAGINAS + 1):
-            url = URL if num_pagina == 1 else f"{URL}page/{num_pagina}/"
-            print(f"\n--- Pagina {num_pagina}: {url}")
-
+        try:
             response = page.goto(url, timeout=60000)
             if response and response.status == 404:
                 print("   404, fin de paginacion")
                 break
             page.wait_for_timeout(2500)
 
-            # a veces sale un popup que tapa todo
             try:
                 page.keyboard.press("Escape")
                 page.wait_for_timeout(300)
@@ -51,19 +50,49 @@ def scrape_piaf():
             items = page.locator("div.product-grid-item")
             count = items.count()
             print(f"   {count} productos encontrados")
+
             if count == 0:
+                print("   Sin productos, fin de paginacion")
                 break
 
+            nuevos_en_pagina = 0
             for i in range(count):
                 item = items.nth(i)
                 try:
                     nombre = item.locator("h3.product-title a").text_content(timeout=3000).strip()
                 except Exception:
                     nombre = ""
+
                 precio = extraer_precio(item)
-                if nombre:
-                    resultados.append({"Producto": nombre, "Precio": precio})
+
+                if nombre and nombre not in productos_vistos:
+                    productos_vistos.add(nombre)
+                    resultados.append({
+                        "Producto": nombre,
+                        "Precio": precio,
+                    })
                     print(f"   {nombre} | {precio}")
+                    nuevos_en_pagina += 1
+
+            if nuevos_en_pagina == 0:
+                print("   Sin productos nuevos, fin de paginacion")
+                break
+
+        except Exception as e:
+            print(f"   Error en pagina {num_pagina}: {e}")
+            break
+
+
+def scrape_piaf():
+    resultados = []
+    productos_vistos = set()
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page()
+
+        for url_categoria in CATEGORIAS:
+            print(f"\n=== Categoria: {url_categoria} ===")
+            scrape_categoria(page, url_categoria, productos_vistos, resultados)
 
         browser.close()
     return pd.DataFrame(resultados)
@@ -91,3 +120,4 @@ if __name__ == "__main__":
     nombre_archivo = f"Piaf V {datetime.now().strftime('%Y-%m-%d')}.xlsx"
     wb.save(nombre_archivo)
     print(f"\nArchivo generado: {nombre_archivo} ({len(df_resultados)} productos)")
+
