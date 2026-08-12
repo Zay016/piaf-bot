@@ -1,4 +1,7 @@
+import os
+import smtplib
 import pandas as pd
+from email.message import EmailMessage
 from openpyxl import Workbook
 from datetime import datetime
 from playwright.sync_api import sync_playwright
@@ -98,6 +101,37 @@ def scrape_piaf():
     return pd.DataFrame(resultados)
 
 
+def enviar_mail(nombre_archivo, cantidad_productos):
+    remitente = os.environ["MAIL_REMITENTE"]
+    password = os.environ["MAIL_PASSWORD"]
+    destinatario = os.environ["MAIL_DESTINATARIO"]
+
+    msg = EmailMessage()
+    msg["Subject"] = f"Precios Piaf - {datetime.now().strftime('%Y-%m-%d')}"
+    msg["From"] = remitente
+    msg["To"] = destinatario
+    msg.set_content(
+        f"Adjunto el listado de precios de Proveeduria Piaf.\n\n"
+        f"Fecha: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n"
+        f"Productos scrapeados: {cantidad_productos}\n"
+    )
+
+    with open(nombre_archivo, "rb") as f:
+        contenido = f.read()
+    msg.add_attachment(
+        contenido,
+        maintype="application",
+        subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        filename=nombre_archivo,
+    )
+
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
+        smtp.login(remitente, password)
+        smtp.send_message(msg)
+
+    print(f"Mail enviado a {destinatario}")
+
+
 if __name__ == "__main__":
     df_resultados = scrape_piaf()
 
@@ -121,3 +155,4 @@ if __name__ == "__main__":
     wb.save(nombre_archivo)
     print(f"\nArchivo generado: {nombre_archivo} ({len(df_resultados)} productos)")
 
+    enviar_mail(nombre_archivo, len(df_resultados))

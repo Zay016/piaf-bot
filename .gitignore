@@ -1,8 +1,12 @@
+# Entorno
 .venv/
 venv/
 __pycache__/
 *.pyc
 
-# Salidas del bot
+# Credenciales
+.env
+
+# Salidas del bot y archivos de trabajo
 *.xlsx
 *.xls
