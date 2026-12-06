@@ -1,3 +1,2 @@
-pandas
-openpyxl
-playwright
+openpyxl>=3.1
+playwright>=1.45
