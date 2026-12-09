@@ -5,6 +5,7 @@ categoria y precio, y lo manda por correo. Pensado para correr solo: GitHub
 Actions los lunes y un systemd timer en la VM de Google Cloud.
 """
 
+import logging
 import os
 import re
 import smtplib
@@ -23,8 +24,15 @@ CATEGORIAS = {
 }
 
 MAX_PAGINAS = 50
+REINTENTOS = 3
 ZONA = ZoneInfo("America/Argentina/Buenos_Aires")
 CARPETA_SALIDA = Path(os.environ.get("CARPETA_SALIDA", "salidas"))
+
+# Si se leen menos productos que esto, la web cambio o esta caida.
+# En ese caso no se manda la lista (estaria incompleta), se manda un aviso.
+MINIMO_PRODUCTOS = 20
+
+log = logging.getLogger("piaf")
 
 
 def parsear_precio(texto):
@@ -61,17 +69,26 @@ def extraer_precio(item):
     return None
 
 
+def abrir(page, url):
+    """page.goto con reintentos. Devuelve la respuesta o None."""
+    for intento in range(1, REINTENTOS + 1):
+        try:
+            return page.goto(url, timeout=60000)
+        except Exception as e:
+            log.warning("No cargo %s (intento %d/%d): %s", url, intento, REINTENTOS, e)
+            page.wait_for_timeout(3000 * intento)
+    return None
+
+
 def scrape_categoria(page, categoria, url_categoria, vistos, resultados):
     for num_pagina in range(1, MAX_PAGINAS + 1):
         url = url_categoria if num_pagina == 1 else f"{url_categoria}page/{num_pagina}/"
-        print(f"--- {categoria} - pagina {num_pagina}")
+        log.info("%s - pagina %d", categoria, num_pagina)
 
-        try:
-            response = page.goto(url, timeout=60000)
-        except Exception as e:
-            print(f"   Error en pagina {num_pagina}: {e}")
+        response = abrir(page, url)
+        if response is None:
             break
-        if response and response.status == 404:
+        if response.status == 404:
             break
         page.wait_for_timeout(2500)
 
@@ -107,7 +124,7 @@ def scrape_categoria(page, categoria, url_categoria, vistos, resultados):
             })
             nuevos += 1
 
-        print(f"   {nuevos} productos nuevos")
+        log.info("   %d productos nuevos", nuevos)
         if nuevos == 0:
             break
 
@@ -185,18 +202,32 @@ def enviar_mail(asunto, cuerpo, adjunto=None):
     with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
         smtp.login(remitente, password)
         smtp.send_message(msg)
-    print(f"Mail enviado a {destinatario}")
+    log.info("Mail enviado a %s", destinatario)
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     ahora = datetime.now(ZONA)
+    sin_mail = "--sin-mail" in sys.argv
+
     productos = scrape_piaf()
     sin_precio = sum(1 for p in productos if p["precio"] is None)
+    log.info("Total: %d productos (%d sin precio)", len(productos), sin_precio)
+
+    if len(productos) < MINIMO_PRODUCTOS:
+        aviso = (
+            f"El bot de Piaf leyo solo {len(productos)} productos, asi que no mando la lista.\n"
+            "Probablemente cambio la web o estaba caida. Hay que revisarlo."
+        )
+        log.error(aviso)
+        if not sin_mail:
+            enviar_mail(f"[Revisar] Bot Piaf - {ahora:%Y-%m-%d}", aviso)
+        return 1
 
     archivo = armar_excel(productos, ahora)
-    print(f"Archivo generado: {archivo} ({len(productos)} productos, {sin_precio} sin precio)")
+    log.info("Archivo generado: %s", archivo)
 
-    if "--sin-mail" not in sys.argv:
+    if not sin_mail:
         enviar_mail(
             f"Precios Piaf - {ahora:%Y-%m-%d}",
             "Adjunto el listado de precios de Proveeduria Piaf.\n\n"
@@ -205,7 +236,8 @@ def main():
             f"Sin precio: {sin_precio}\n",
             archivo,
         )
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
